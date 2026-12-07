@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ja</string>
+	<key>CFBundleDisplayName</key>
+	<string>JLP Teacher Overlay</string>
+	<key>CFBundleExecutable</key>
+	<string>JLPTeacherOverlay</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.katsuhiroendo.JLPTeacherOverlay</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>JLP Teacher Overlay</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.education</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>ホワイトボードの上に先生のカメラ映像を重ねて表示するために使います。映像はこのMacの中だけで処理し、保存も送信もしません。</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>io.github.katsuhiroendo.JLPTeacherOverlay</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>jlp-teacher-overlay</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
