@@ -2,7 +2,7 @@ import AVFoundation
 import CoreVideo
 
 /// Owns the capture session for the built-in camera. Frames arrive on `videoQueue`; nothing is recorded or sent.
-final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     enum CameraError: LocalizedError {
         case denied, restricted, noCamera, cannotAddInput(String), cannotAddOutput
         var errorDescription: String? {

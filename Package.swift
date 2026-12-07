@@ -22,6 +22,8 @@ let package = Package(
                 .linkedFramework("AppKit"),
             ]
         ),
-        .testTarget(name: "OverlayCoreTests", dependencies: ["OverlayCore"]),
+        // Logic checks as a plain executable (`swift run OverlayCoreChecks`): the Command Line Tools have no
+        // XCTest and no Swift Testing macros, so the checks must not depend on either.
+        .executableTarget(name: "OverlayCoreChecks", dependencies: ["OverlayCore"]),
     ]
 )
