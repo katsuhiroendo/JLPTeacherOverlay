@@ -10,6 +10,7 @@ import Foundation
 ///   jlp-teacher-overlay://position?corner=top-left|top-right|bottom-left|bottom-right
 ///   jlp-teacher-overlay://mirror?value=on|off|toggle
 ///   jlp-teacher-overlay://clickthrough?value=on|off|toggle
+///   jlp-teacher-overlay://quality?value=fast|balanced|accurate   background-removal quality
 ///   jlp-teacher-overlay://settings        open the settings window
 ///
 /// `start` and `stop` are accepted as synonyms of `show` and `hide`.
@@ -21,6 +22,7 @@ public enum OverlayCommand: Equatable, Sendable {
     case corner(Corner)
     case mirror(Bool?)          // nil = toggle
     case clickThrough(Bool?)    // nil = toggle
+    case quality(SegmentationQuality)
 
     public static let scheme = "jlp-teacher-overlay"
 
@@ -79,6 +81,9 @@ public enum CommandParser {
         case "position":
             guard let v = query["corner"], let corner = Corner(rawValue: v) else { return .failure(.badValue(query["corner"] ?? "")) }
             return .success(.corner(corner))
+        case "quality":
+            guard let v = query["value"], let quality = SegmentationQuality(rawValue: v) else { return .failure(.badValue(query["value"] ?? "")) }
+            return .success(.quality(quality))
         case "mirror": return toggleValue().map { .mirror($0) }
         case "clickthrough": return toggleValue().map { .clickThrough($0) }
         default: return .failure(.unknownCommand(name))

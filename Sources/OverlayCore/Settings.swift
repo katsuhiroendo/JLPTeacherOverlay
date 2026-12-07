@@ -146,7 +146,9 @@ public struct OverlaySettings: Codable, Equatable, Sendable {
 /// Window placement maths (AppKit coordinates: origin at the bottom left).
 public enum OverlayGeometry {
     public static func frame(size: CGSize, placement: Placement, in visible: CGRect, margin: CGFloat = OverlaySettings.margin) -> CGRect {
-        let size = CGSize(width: min(size.width, visible.width), height: min(size.height, visible.height))
+        // Larger than the screen: shrink, keeping the shape's aspect.
+        let fit = min(1, (visible.width - 2 * margin) / max(size.width, 1), (visible.height - 2 * margin) / max(size.height, 1))
+        let size = fit < 1 ? CGSize(width: (size.width * fit).rounded(), height: (size.height * fit).rounded()) : size
         var origin: CGPoint
         switch placement {
         case .corner(let corner):

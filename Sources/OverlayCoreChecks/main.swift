@@ -27,6 +27,8 @@ check(parse("jlp-teacher-overlay://position?corner=middle") == .failure(.badValu
 check(parse("jlp-teacher-overlay://mirror?value=off") == .success(.mirror(false)), "mirror off")
 check(parse("jlp-teacher-overlay://mirror") == .success(.mirror(nil)), "mirror toggle")
 check(parse("jlp-teacher-overlay://clickthrough?value=on") == .success(.clickThrough(true)), "clickthrough")
+check(parse("jlp-teacher-overlay://quality?value=fast") == .success(.quality(.fast)), "quality")
+check(parse("jlp-teacher-overlay://quality?value=max") == .failure(.badValue("max")), "bad quality")
 check(parse("jlp-teacher-overlay://record") == .failure(.unknownCommand("record")), "unknown command")
 check(parse("https://show") == .failure(.wrongScheme), "other scheme")
 check(parse("jlp-teacher-overlay://show?" + String(repeating: "a", count: 300)) == .failure(.tooLong), "too long")
@@ -82,7 +84,10 @@ check(OverlayGeometry.frame(size: size, placement: .free(x: 0.5, y: 0.5), in: sc
 check(OverlayGeometry.frame(size: size, placement: .free(x: 1, y: 1), in: screen).maxX <= 1000, "free stays on screen")
 let offset = CGRect(x: -1920, y: 100, width: 1920, height: 1080)   // a display left of the main one
 check(OverlayGeometry.frame(size: size, placement: .corner(.topLeft), in: offset) == CGRect(x: -1896, y: 1056, width: 200, height: 100), "other display")
-check(OverlayGeometry.frame(size: CGSize(width: 5000, height: 5000), placement: .corner(.topLeft), in: screen).size == screen.size, "never larger than screen")
+let huge = OverlayGeometry.frame(size: CGSize(width: 5000, height: 5000), placement: .corner(.topLeft), in: screen)
+check(huge.width <= screen.width && huge.height <= screen.height && huge.width == huge.height, "never larger than screen, keeps aspect")
+let tall = OverlayGeometry.frame(size: CGSize(width: 640, height: 853), placement: .corner(.topLeft), in: CGRect(x: 0, y: 60, width: 1312, height: 762))
+check(tall.height == 714 && abs(tall.width / tall.height - 640.0 / 853.0) < 0.01, "tall person shape shrinks to fit, keeping 3:4")
 check(OverlayGeometry.placement(for: CGRect(x: 790, y: 10, width: 200, height: 100), in: screen) == .corner(.bottomRight), "snap corner")
 if case .free(let x, let y) = OverlayGeometry.placement(for: CGRect(x: 400, y: 350, width: 200, height: 100), in: screen) {
     check(abs(x - 0.5) < 1e-9 && abs(y - 0.5) < 1e-9, "free from frame")

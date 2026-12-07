@@ -85,9 +85,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !s.visible && old?.visible == true { stopCamera(reason: nil, isError: false) }
     }
 
+    /// The chosen display; else the one the overlay is on; else the one with the menu bar. (Not NSScreen.main: that
+    /// follows the keyboard focus, so the overlay would jump to another monitor when a URL command arrives.)
     private func screen(for s: OverlaySettings) -> NSScreen? {
         if let id = s.displayID, let match = NSScreen.screens.first(where: { $0.displayID == id }) { return match }
-        return NSScreen.main ?? NSScreen.screens.first
+        if window.isVisible, let current = window.screen { return current }
+        return NSScreen.screens.first
     }
 
     private func placeWindow(_ s: OverlaySettings) {
@@ -144,7 +147,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.orderOut(nil)
         window.overlayView.imageLayer.contents = nil
         shownBuffers.removeAll()
-        if store.settings.visible { store.settings.visible = false }
+        if store.settings.visible {
+            applied?.visible = false          // already stopped here: apply() must not stop (and log) again
+            store.settings.visible = false
+        }
         setStatus(reason.map { "停止中：\($0)" } ?? "停止中", error: isError)
         if let reason { Log.info("camera stopped: \(reason)") } else { Log.info("camera stopped") }
     }
@@ -296,6 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .corner(let corner): s.placement = .corner(corner)
         case .mirror(let value): s.mirror = value ?? !s.mirror
         case .clickThrough(let value): s.clickThrough = value ?? !s.clickThrough
+        case .quality(let quality): s.quality = quality
         }
         store.settings = s
     }
@@ -334,7 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if NSScreen.screens.count > 1 {
             positions.addItem(.separator())
             for screen in NSScreen.screens {
-                let current = (s.displayID ?? NSScreen.main?.displayID) == screen.displayID
+                let current = (s.displayID ?? NSScreen.screens.first?.displayID) == screen.displayID
                 positions.addItem(item("ディスプレイ：\(screen.localizedName)", checked: current) { [weak self] in
                     self?.store.settings.displayID = screen.displayID
                 })
