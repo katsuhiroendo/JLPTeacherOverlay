@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import OverlayCore
 
 /// The settings window (menu bar › 設定…). Every change applies at once and is saved automatically.
@@ -64,10 +65,16 @@ struct SettingsView: View {
             Section {
                 Text("映像はこのMacの中だけで処理します。録画・保存・送信はしません。")
                     .font(.caption).foregroundStyle(.secondary)
+                Text("メニューバーにアイコンが見えないとき（アイコンが多い・ノッチに隠れるなど）は、Finder でアプリをもう一度開くとこの画面が出ます。")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Spacer()
+                    Button("JLP Teacher Overlay を終了") { NSApp.terminate(nil) }
+                }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 680)
+        .frame(width: 520, height: 760)
     }
 }
 

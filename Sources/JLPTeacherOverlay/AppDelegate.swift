@@ -37,6 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = NSImage(systemSymbolName: "person.crop.square", accessibilityDescription: "JLP Teacher Overlay")
+        statusItem.autosaveName = "JLPTeacherOverlay"
+        statusItem.isVisible = true
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
