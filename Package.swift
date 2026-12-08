@@ -20,6 +20,7 @@ let package = Package(
                 .linkedFramework("Vision"),
                 .linkedFramework("CoreImage"),
                 .linkedFramework("AppKit"),
+                .linkedFramework("Carbon"),
             ]
         ),
         // Logic checks as a plain executable (`swift run OverlayCoreChecks`): the Command Line Tools have no

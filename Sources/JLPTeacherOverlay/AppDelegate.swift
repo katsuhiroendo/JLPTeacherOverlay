@@ -21,6 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var approvalOpen = false
     private var lastForegroundApp = NSWorkspace.shared.frontmostApplication
     private var cameraStarting = false
+    private var mouthZoom = false
+    private var mouthShortcutAvailable = false
+    private lazy var mouthShortcut = MouthZoomShortcut { [weak self] in self?.toggleMouthZoom() }
     /// A processed frame is waiting for the main thread (touched from the video queue: guarded by its lock, never
     /// by DispatchQueue.main.sync, which could deadlock with stopping the session from the main thread).
     private let pendingLock = NSLock()
@@ -77,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var cfg = processor.config
         cfg.removeBackground = s.effectiveRemoveBackground
         cfg.mirror = s.mirror
+        cfg.mouthZoom = s.visible && mouthZoom
         cfg.quality = s.quality
         cfg.edgeSoftness = s.edgeSoftness
         cfg.aspect = s.shape.aspect
@@ -121,6 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startCamera() {
         guard !cameraStarting else { return }
         cameraStarting = true
+        mouthShortcutAvailable = mouthShortcut.register()
+        if !mouthShortcutAvailable { Log.info("mouth zoom shortcut Ctrl+Shift+M is unavailable") }
         lastError = nil
         firstFrameShown = false
         window.overlayView.imageLayer.contents = nil
@@ -136,9 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 setStatus("表示中（\(camera.deviceName)）", error: false)
             } catch {
                 Log.info("camera error: \(error.localizedDescription)")
-                store.settings.visible = false
-                window.orderOut(nil)
-                setStatus("停止中：\(error.localizedDescription)", error: true)
+                stopCamera(reason: error.localizedDescription, isError: true)
                 showCameraError(error)
             }
         }
@@ -147,6 +151,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Stops the camera and hides the overlay. `reason` is shown in the menu (screen lock, sleep, errors).
     private func stopCamera(reason: String?, isError: Bool) {
         camera.stop()
+        mouthShortcut.unregister()
+        mouthShortcutAvailable = false
+        mouthZoom = false
+        processor.config.mouthZoom = false
         window.orderOut(nil)
         window.overlayView.imageLayer.contents = nil
         shownBuffers.removeAll()
@@ -344,6 +352,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.settings = s
     }
 
+    private func toggleMouthZoom() {
+        guard store.settings.visible else { return }
+        mouthZoom.toggle()
+        processor.config.mouthZoom = mouthZoom
+    }
+
     // MARK: Menu bar
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -354,6 +368,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(state)
         menu.addItem(.separator())
         menu.addItem(item(s.visible ? "隠す（カメラ停止）" : "表示（カメラ開始）", key: "t") { [weak self] in self?.perform(.toggle) })
+        menu.addItem(.separator())
+
+        let zoom = item("口元を拡大" + (mouthShortcutAvailable ? "（Ctrl+Shift+M）" : ""), checked: mouthZoom) { [weak self] in
+            self?.toggleMouthZoom()
+        }
+        zoom.isEnabled = s.visible
+        menu.addItem(zoom)
         menu.addItem(.separator())
 
         let shapes = NSMenu()

@@ -96,5 +96,17 @@ if case .free(let x, let y) = OverlayGeometry.placement(for: CGRect(x: 400, y: 3
 let p = OverlayGeometry.placement(for: CGRect(x: 300, y: 200, width: 200, height: 100), in: screen)
 check(OverlayGeometry.frame(size: size, placement: p, in: screen) == CGRect(x: 300, y: 200, width: 200, height: 100), "free round trip")
 
+// Pronunciation close-up: center the lips, preserve aspect, and clamp near frame edges.
+let cameraFrame = CGRect(x: 0, y: 0, width: 1280, height: 720)
+let lips = CGRect(x: 585, y: 280, width: 110, height: 22)
+let closeUp = MouthCrop.frame(lips: lips, faceWidth: 320, in: cameraFrame, aspect: 0.75)
+check(closeUp?.midX == lips.midX && closeUp?.midY == lips.midY, "close-up centers the lips")
+check(closeUp.map { abs($0.width / $0.height - 0.75) < 0.001 } ?? false, "close-up preserves overlay aspect")
+let openLips = lips.insetBy(dx: 0, dy: -12)
+check(MouthCrop.frame(lips: openLips, faceWidth: 320, in: cameraFrame, aspect: 0.75) == closeUp, "opening lips does not change magnification")
+let edge = MouthCrop.frame(lips: lips.offsetBy(dx: -575, dy: -270), faceWidth: 320, in: cameraFrame, aspect: 1)
+check(edge.map { cameraFrame.contains($0) && $0.minX == 0 && $0.minY == 0 } ?? false, "close-up clamps to frame")
+check(MouthCrop.frame(lips: .zero, faceWidth: 320, in: cameraFrame, aspect: 1) == nil, "invalid lips fall back")
+
 print("OverlayCoreChecks: \(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
