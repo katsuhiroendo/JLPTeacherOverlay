@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The teacher allowed the whiteboard to start the camera without asking again (until the app quits).
     private var urlStartAllowedForSession = false
     private var approvalOpen = false
+    private var lastForegroundApp = NSWorkspace.shared.frontmostApplication
     private var cameraStarting = false
     /// A processed frame is waiting for the main thread (touched from the video queue: guarded by its lock, never
     /// by DispatchQueue.main.sync, which could deadlock with stopping the session from the main thread).
@@ -231,6 +232,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func observeSystem() {
         let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                  app.activationPolicy == .regular else { return }
+            self?.lastForegroundApp = app
+        }
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             self?.camera.stopAndWait(); self?.stopCamera(reason: "Macがスリープしたため", isError: false)
         }
@@ -265,10 +272,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.info("url rejected: \(error)")
         case .success(let command):
             Log.info("url command: \(command)")
+            // Launch Services or the confirmation dialog can activate this app. Return keyboard
+            // focus after a camera command so the planner can receive the next shortcut.
+            let returnTo: NSRunningApplication?
+            switch command {
+            case .show, .hide, .toggle:
+                let frontmost = NSWorkspace.shared.frontmostApplication
+                returnTo = frontmost?.activationPolicy == .regular
+                    && frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier
+                    ? frontmost : lastForegroundApp
+            default:
+                returnTo = nil
+            }
+            defer {
+                if !approvalOpen, let returnTo {
+                    DispatchQueue.main.async { [weak self] in self?.restoreFocus(afterCameraCommandTo: returnTo) }
+                }
+            }
             if command.mayStartCamera(currentlyVisible: store.settings.visible) {
                 guard approveCameraStartFromURL() else { Log.info("url start declined by the teacher"); return }
             }
             perform(command)
+        }
+    }
+
+    private func restoreFocus(afterCameraCommandTo app: NSRunningApplication) {
+        guard !approvalOpen, NSApp.isActive, !app.isTerminated,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        if #available(macOS 14, *) {
+            NSApp.yieldActivation(to: app)
+            app.activate(from: .current, options: [])
+        } else {
+            app.activate(options: [.activateIgnoringOtherApps])
         }
     }
 
