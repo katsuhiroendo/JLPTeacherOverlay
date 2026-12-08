@@ -40,6 +40,7 @@ URL スキームは一方向で、ブラウザーはアプリが起動したか�
 ## ホワイトボード側（Planner）
 
 - 操作列の「カードを隠す」と「全画面」の間にカメラのアイコン（`data-board-action="camera"`）。押すとメニュー（`.board-camera-panel`）を開閉。
+- その右にビデオカメラのアイコン（`.board-camera-toggle`、「先生カメラの表示/隠す」）。押すたびにメニューを開かずに `toggle` を送る。
 - メニューのボタンは `data-board-action="cameraSend"` と `data-command="<コマンドと引数>"`。
 - 表示は先生の画面の言語（7 言語）。
 - 表示するのは Mac（`navigator.platform` が Mac）で計画ツール本体を開いたときだけ。共有用・学習者用 HTML では要素を取り除き、印刷では隠します。
