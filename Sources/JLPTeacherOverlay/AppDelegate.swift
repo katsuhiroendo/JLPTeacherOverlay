@@ -19,7 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The teacher allowed the whiteboard to start the camera without asking again (until the app quits).
     private var urlStartAllowedForSession = false
     private var approvalOpen = false
+    private var lastForegroundApp = NSWorkspace.shared.frontmostApplication
     private var cameraStarting = false
+    private var mouthZoom = false
+    private var mouthShortcutAvailable = false
+    private lazy var mouthShortcut = MouthZoomShortcut { [weak self] in self?.toggleMouthZoom() }
     /// A processed frame is waiting for the main thread (touched from the video queue: guarded by its lock, never
     /// by DispatchQueue.main.sync, which could deadlock with stopping the session from the main thread).
     private let pendingLock = NSLock()
@@ -76,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var cfg = processor.config
         cfg.removeBackground = s.effectiveRemoveBackground
         cfg.mirror = s.mirror
+        cfg.mouthZoom = s.visible && mouthZoom
         cfg.quality = s.quality
         cfg.edgeSoftness = s.edgeSoftness
         cfg.aspect = s.shape.aspect
@@ -97,10 +102,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func placeWindow(_ s: OverlaySettings) {
         guard let screen = screen(for: s) else { return }
-        let frame = OverlayGeometry.frame(size: s.size, placement: s.placement, in: screen.visibleFrame)
+        let margin = CGFloat(s.cornerMargin)
+        var targetBounds = screen.visibleFrame
+        // When flush margin (0pt) is requested and the Dock is auto-hidden (leaving only a tiny <=12pt strip),
+        // align flush with the physical bottom/right edges while still staying below the menu bar.
+        if margin <= 0.5 {
+            let full = screen.frame
+            let vis = screen.visibleFrame
+            let minX = (vis.minX - full.minX <= 12) ? full.minX : vis.minX
+            let maxX = (full.maxX - vis.maxX <= 12) ? full.maxX : vis.maxX
+            let minY = (vis.minY - full.minY <= 12) ? full.minY : vis.minY
+            targetBounds = CGRect(x: minX, y: minY, width: max(1, maxX - minX), height: max(1, vis.maxY - minY))
+        }
+        let frame = OverlayGeometry.frame(size: s.size, placement: s.placement, in: targetBounds, margin: margin)
         if window.frame != frame {
             window.setFrame(frame, display: true)
-            Log.info("place \(s.placement) on \(screen.localizedName) visible=\(screen.visibleFrame) -> \(frame) actual=\(window.frame)")
+            Log.info("place \(s.placement) margin=\(Int(margin)) on \(screen.localizedName) bounds=\(targetBounds) -> \(frame) actual=\(window.frame)")
         }
     }
 
@@ -120,6 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startCamera() {
         guard !cameraStarting else { return }
         cameraStarting = true
+        mouthShortcutAvailable = mouthShortcut.register()
+        if !mouthShortcutAvailable { Log.info("mouth zoom shortcut Ctrl+Shift+M is unavailable") }
         lastError = nil
         firstFrameShown = false
         window.overlayView.imageLayer.contents = nil
@@ -135,9 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 setStatus("表示中（\(camera.deviceName)）", error: false)
             } catch {
                 Log.info("camera error: \(error.localizedDescription)")
-                store.settings.visible = false
-                window.orderOut(nil)
-                setStatus("停止中：\(error.localizedDescription)", error: true)
+                stopCamera(reason: error.localizedDescription, isError: true)
                 showCameraError(error)
             }
         }
@@ -146,6 +163,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Stops the camera and hides the overlay. `reason` is shown in the menu (screen lock, sleep, errors).
     private func stopCamera(reason: String?, isError: Bool) {
         camera.stop()
+        mouthShortcut.unregister()
+        mouthShortcutAvailable = false
+        mouthZoom = false
+        processor.config.mouthZoom = false
         window.orderOut(nil)
         window.overlayView.imageLayer.contents = nil
         shownBuffers.removeAll()
@@ -231,6 +252,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func observeSystem() {
         let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                  app.activationPolicy == .regular else { return }
+            self?.lastForegroundApp = app
+        }
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             self?.camera.stopAndWait(); self?.stopCamera(reason: "Macがスリープしたため", isError: false)
         }
@@ -265,10 +292,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Log.info("url rejected: \(error)")
         case .success(let command):
             Log.info("url command: \(command)")
+            // Launch Services or the confirmation dialog can activate this app. Return keyboard
+            // focus after a camera command so the planner can receive the next shortcut.
+            let returnTo: NSRunningApplication?
+            switch command {
+            case .show, .hide, .toggle, .layout:
+                let frontmost = NSWorkspace.shared.frontmostApplication
+                returnTo = frontmost?.activationPolicy == .regular
+                    && frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier
+                    ? frontmost : lastForegroundApp
+            default:
+                returnTo = nil
+            }
+            defer {
+                if !approvalOpen, let returnTo {
+                    DispatchQueue.main.async { [weak self] in self?.restoreFocus(afterCameraCommandTo: returnTo) }
+                }
+            }
             if command.mayStartCamera(currentlyVisible: store.settings.visible) {
                 guard approveCameraStartFromURL() else { Log.info("url start declined by the teacher"); return }
             }
             perform(command)
+        }
+    }
+
+    private func restoreFocus(afterCameraCommandTo app: NSRunningApplication) {
+        guard !approvalOpen, NSApp.isActive, !app.isTerminated,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        if #available(macOS 14, *) {
+            NSApp.yieldActivation(to: app)
+            app.activate(from: .current, options: [])
+        } else {
+            app.activate(options: [.activateIgnoringOtherApps])
         }
     }
 
@@ -302,11 +357,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .size(let width): s.width = width
         case .sizeStep(let step): s.width = s.steppedWidth(step)
         case .corner(let corner): s.placement = .corner(corner)
+        case .layout(let corner, let size, let margin, let shape, let visible):
+            if let corner { s.placement = .corner(corner) }
+            if let size { s.width = size }
+            if let margin { s.cornerMargin = margin }
+            if let shape { s.shape = shape }
+            if let visible { s.visible = visible }
         case .mirror(let value): s.mirror = value ?? !s.mirror
         case .clickThrough(let value): s.clickThrough = value ?? !s.clickThrough
         case .quality(let quality): s.quality = quality
         }
         store.settings = s
+    }
+
+    private func toggleMouthZoom() {
+        guard store.settings.visible else { return }
+        mouthZoom.toggle()
+        processor.config.mouthZoom = mouthZoom
     }
 
     // MARK: Menu bar
@@ -319,6 +386,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(state)
         menu.addItem(.separator())
         menu.addItem(item(s.visible ? "隠す（カメラ停止）" : "表示（カメラ開始）", key: "t") { [weak self] in self?.perform(.toggle) })
+        menu.addItem(.separator())
+
+        let zoom = item("口元を拡大" + (mouthShortcutAvailable ? "（Ctrl+Shift+M）" : ""), checked: mouthZoom) { [weak self] in
+            self?.toggleMouthZoom()
+        }
+        zoom.isEnabled = s.visible
+        menu.addItem(zoom)
         menu.addItem(.separator())
 
         let shapes = NSMenu()

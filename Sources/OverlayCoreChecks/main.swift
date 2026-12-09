@@ -23,6 +23,9 @@ check(parse("jlp-teacher-overlay://size?value=99999") == .success(.size(900)), "
 check(parse("jlp-teacher-overlay://size?value=nan") == .failure(.badValue("nan")), "size NaN rejected")
 check(parse("jlp-teacher-overlay://size?step=up") == .success(.sizeStep(1)), "size up")
 check(parse("jlp-teacher-overlay://position?corner=top-left") == .success(.corner(.topLeft)), "corner")
+check(parse("jlp-teacher-overlay://position?corner=bottom-right&margin=0") == .success(.layout(corner: .bottomRight, size: nil, margin: 0, shape: nil, visible: nil)), "corner with margin 0")
+check(parse("jlp-teacher-overlay://layout?corner=bottom-right&size=380&margin=0&show=on") == .success(.layout(corner: .bottomRight, size: 380, margin: 0, shape: nil, visible: true)), "layout full")
+check(parse("jlp-teacher-overlay://layout") == .failure(.badValue("empty layout")), "empty layout rejected")
 check(parse("jlp-teacher-overlay://position?corner=middle") == .failure(.badValue("middle")), "bad corner")
 check(parse("jlp-teacher-overlay://mirror?value=off") == .success(.mirror(false)), "mirror off")
 check(parse("jlp-teacher-overlay://mirror") == .success(.mirror(nil)), "mirror toggle")
@@ -38,6 +41,9 @@ check(!OverlayCommand.show.mayStartCamera(currentlyVisible: true), "show when vi
 check(OverlayCommand.toggle.mayStartCamera(currentlyVisible: false), "toggle from hidden asks")
 check(!OverlayCommand.hide.mayStartCamera(currentlyVisible: false), "hide never asks")
 check(!OverlayCommand.shape(.circle).mayStartCamera(currentlyVisible: false), "shape never asks")
+check(OverlayCommand.layout(corner: .bottomRight, size: 380, margin: 0, shape: nil, visible: true).mayStartCamera(currentlyVisible: false), "layout show=on from hidden asks")
+check(!OverlayCommand.layout(corner: .bottomRight, size: 380, margin: 0, shape: nil, visible: true).mayStartCamera(currentlyVisible: true), "layout show=on when visible does not ask")
+check(!OverlayCommand.layout(corner: .bottomRight, size: 380, margin: 0, shape: nil, visible: nil).mayStartCamera(currentlyVisible: false), "layout without show never asks")
 
 // Settings
 var s = OverlaySettings()
@@ -79,6 +85,7 @@ defaults.removePersistentDomain(forName: suite)
 let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
 let size = CGSize(width: 200, height: 100)
 check(OverlayGeometry.frame(size: size, placement: .corner(.bottomRight), in: screen) == CGRect(x: 776, y: 24, width: 200, height: 100), "bottom right")
+check(OverlayGeometry.frame(size: size, placement: .corner(.bottomRight), in: screen, margin: 0) == CGRect(x: 800, y: 0, width: 200, height: 100), "bottom right flush margin 0")
 check(OverlayGeometry.frame(size: size, placement: .corner(.topLeft), in: screen) == CGRect(x: 24, y: 676, width: 200, height: 100), "top left")
 check(OverlayGeometry.frame(size: size, placement: .free(x: 0.5, y: 0.5), in: screen) == CGRect(x: 400, y: 350, width: 200, height: 100), "centre")
 check(OverlayGeometry.frame(size: size, placement: .free(x: 1, y: 1), in: screen).maxX <= 1000, "free stays on screen")
@@ -95,6 +102,18 @@ if case .free(let x, let y) = OverlayGeometry.placement(for: CGRect(x: 400, y: 3
 // Free placement round trip
 let p = OverlayGeometry.placement(for: CGRect(x: 300, y: 200, width: 200, height: 100), in: screen)
 check(OverlayGeometry.frame(size: size, placement: p, in: screen) == CGRect(x: 300, y: 200, width: 200, height: 100), "free round trip")
+
+// Pronunciation close-up: center the lips, preserve aspect, and clamp near frame edges.
+let cameraFrame = CGRect(x: 0, y: 0, width: 1280, height: 720)
+let lips = CGRect(x: 585, y: 280, width: 110, height: 22)
+let closeUp = MouthCrop.frame(lips: lips, faceWidth: 320, in: cameraFrame, aspect: 0.75)
+check(closeUp?.midX == lips.midX && closeUp?.midY == lips.midY, "close-up centers the lips")
+check(closeUp.map { abs($0.width / $0.height - 0.75) < 0.001 } ?? false, "close-up preserves overlay aspect")
+let openLips = lips.insetBy(dx: 0, dy: -12)
+check(MouthCrop.frame(lips: openLips, faceWidth: 320, in: cameraFrame, aspect: 0.75) == closeUp, "opening lips does not change magnification")
+let edge = MouthCrop.frame(lips: lips.offsetBy(dx: -575, dy: -270), faceWidth: 320, in: cameraFrame, aspect: 1)
+check(edge.map { cameraFrame.contains($0) && $0.minX == 0 && $0.minY == 0 } ?? false, "close-up clamps to frame")
+check(MouthCrop.frame(lips: .zero, faceWidth: 320, in: cameraFrame, aspect: 1) == nil, "invalid lips fall back")
 
 print("OverlayCoreChecks: \(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

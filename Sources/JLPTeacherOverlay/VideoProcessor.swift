@@ -14,6 +14,7 @@ final class VideoProcessor: @unchecked Sendable {
     struct Config: Equatable {
         var removeBackground = true
         var mirror = true
+        var mouthZoom = false
         var quality: SegmentationQuality = .balanced
         var edgeSoftness: Double = 0.4
         var aspect: CGFloat = 3.0 / 4.0      // width ÷ height of the output
@@ -44,6 +45,8 @@ final class VideoProcessor: @unchecked Sendable {
     private let context: CIContext
     private let request = VNGeneratePersonSegmentationRequest()
     private let sequence = VNSequenceRequestHandler()
+    private let faceLandmarks = VNDetectFaceLandmarksRequest()
+    private var lastMouthCrop: CGRect?
     private var pool: CVPixelBufferPool?
     private var poolSize = (0, 0)
     private var stats = Stats()
@@ -67,7 +70,12 @@ final class VideoProcessor: @unchecked Sendable {
         let started = CACurrentMediaTime()
         let cfg = config
         let source = CIImage(cvPixelBuffer: pixels)
-        let crop = Self.centerCrop(source.extent, aspect: cfg.aspect)
+        var crop = Self.centerCrop(source.extent, aspect: cfg.aspect)
+        if cfg.mouthZoom, let mouth = mouthCrop(pixels, extent: source.extent, aspect: cfg.aspect) {
+            crop = mouth
+        } else {
+            lastMouthCrop = nil
+        }
         var image = source.cropped(to: crop)
         var segmentMs = 0.0
 
@@ -114,6 +122,37 @@ final class VideoProcessor: @unchecked Sendable {
         stats.frames += 1; stats.totalMs += ms; stats.segmentMs += segmentMs; stats.maxMs = max(stats.maxMs, ms)
         lock.unlock()
         return .image(surface, target)
+    }
+
+    private func mouthCrop(_ pixels: CVPixelBuffer, extent: CGRect, aspect: CGFloat) -> CGRect? {
+        do {
+            try sequence.perform([faceLandmarks], on: pixels)
+        } catch {
+            return nil
+        }
+        guard let face = faceLandmarks.results?.max(by: {
+            $0.boundingBox.width * $0.boundingBox.height < $1.boundingBox.width * $1.boundingBox.height
+        }), let lips = face.landmarks?.outerLips else { return nil }
+        let points = lips.pointsInImage(imageSize: extent.size)
+        guard let first = points.first else { return nil }
+        let bounds = points.dropFirst().reduce(CGRect(origin: first, size: .zero)) { bounds, point in
+            bounds.union(CGRect(origin: point, size: .zero))
+        }.offsetBy(dx: extent.minX, dy: extent.minY)
+        guard let crop = MouthCrop.frame(lips: bounds, faceWidth: face.boundingBox.width * extent.width,
+                                         in: extent, aspect: aspect) else { return nil }
+        // Dampen small frame-to-frame landmark movements while keeping the crop inside the frame.
+        let result: CGRect
+        if let last = lastMouthCrop, abs(last.width - last.height * aspect) < 0.01,
+           extent.contains(last) {
+            result = CGRect(x: last.minX * 0.65 + crop.minX * 0.35,
+                            y: last.minY * 0.65 + crop.minY * 0.35,
+                            width: last.width * 0.65 + crop.width * 0.35,
+                            height: last.height * 0.65 + crop.height * 0.35)
+        } else {
+            result = crop
+        }
+        lastMouthCrop = result
+        return result
     }
 
     func noteDropped() { lock.lock(); stats.dropped += 1; lock.unlock() }
