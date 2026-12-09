@@ -102,10 +102,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func placeWindow(_ s: OverlaySettings) {
         guard let screen = screen(for: s) else { return }
-        let frame = OverlayGeometry.frame(size: s.size, placement: s.placement, in: screen.visibleFrame)
+        let margin = CGFloat(s.cornerMargin)
+        var targetBounds = screen.visibleFrame
+        // When flush margin (0pt) is requested and the Dock is auto-hidden (leaving only a tiny <=12pt strip),
+        // align flush with the physical bottom/right edges while still staying below the menu bar.
+        if margin <= 0.5 {
+            let full = screen.frame
+            let vis = screen.visibleFrame
+            let minX = (vis.minX - full.minX <= 12) ? full.minX : vis.minX
+            let maxX = (full.maxX - vis.maxX <= 12) ? full.maxX : vis.maxX
+            let minY = (vis.minY - full.minY <= 12) ? full.minY : vis.minY
+            targetBounds = CGRect(x: minX, y: minY, width: max(1, maxX - minX), height: max(1, vis.maxY - minY))
+        }
+        let frame = OverlayGeometry.frame(size: s.size, placement: s.placement, in: targetBounds, margin: margin)
         if window.frame != frame {
             window.setFrame(frame, display: true)
-            Log.info("place \(s.placement) on \(screen.localizedName) visible=\(screen.visibleFrame) -> \(frame) actual=\(window.frame)")
+            Log.info("place \(s.placement) margin=\(Int(margin)) on \(screen.localizedName) bounds=\(targetBounds) -> \(frame) actual=\(window.frame)")
         }
     }
 
@@ -284,7 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // focus after a camera command so the planner can receive the next shortcut.
             let returnTo: NSRunningApplication?
             switch command {
-            case .show, .hide, .toggle:
+            case .show, .hide, .toggle, .layout:
                 let frontmost = NSWorkspace.shared.frontmostApplication
                 returnTo = frontmost?.activationPolicy == .regular
                     && frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier
@@ -345,6 +357,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .size(let width): s.width = width
         case .sizeStep(let step): s.width = s.steppedWidth(step)
         case .corner(let corner): s.placement = .corner(corner)
+        case .layout(let corner, let size, let margin, let shape, let visible):
+            if let corner { s.placement = .corner(corner) }
+            if let size { s.width = size }
+            if let margin { s.cornerMargin = margin }
+            if let shape { s.shape = shape }
+            if let visible { s.visible = visible }
         case .mirror(let value): s.mirror = value ?? !s.mirror
         case .clickThrough(let value): s.clickThrough = value ?? !s.clickThrough
         case .quality(let quality): s.quality = quality

@@ -61,9 +61,12 @@ public struct OverlaySettings: Codable, Equatable, Sendable {
     public static let maxWidth: Double = 900
     public static let sizeSteps: [Double] = [160, 220, 280, 340, 420, 520, 640, 780, 900]
     public static let margin: CGFloat = 24
+    public static let minMargin: Double = 0
+    public static let maxMargin: Double = 64
 
     public var shape: OverlayShape = .person
     public var width: Double = 280
+    public var cornerMargin: Double = Double(Self.margin)
     public var placement: Placement = .corner(.bottomRight)
     /// The display the overlay sits on (CGDirectDisplayID); nil = the main display.
     public var displayID: UInt32? = nil
@@ -89,6 +92,7 @@ public struct OverlaySettings: Codable, Equatable, Sendable {
         let d = OverlaySettings()
         shape = (try? c.decode(OverlayShape.self, forKey: .shape)) ?? d.shape
         width = (try? c.decode(Double.self, forKey: .width)) ?? d.width
+        cornerMargin = (try? c.decode(Double.self, forKey: .cornerMargin)) ?? d.cornerMargin
         placement = (try? c.decode(Placement.self, forKey: .placement)) ?? d.placement
         displayID = (try? c.decodeIfPresent(UInt32.self, forKey: .displayID)) ?? d.displayID
         mirror = (try? c.decode(Bool.self, forKey: .mirror)) ?? d.mirror
@@ -107,6 +111,7 @@ public struct OverlaySettings: Codable, Equatable, Sendable {
     public func clamped() -> OverlaySettings {
         var s = self
         s.width = min(max(width.isFinite ? width : 280, Self.minWidth), Self.maxWidth)
+        s.cornerMargin = min(max(cornerMargin.isFinite ? cornerMargin : Double(Self.margin), Self.minMargin), Self.maxMargin)
         s.edgeSoftness = min(max(edgeSoftness.isFinite ? edgeSoftness : 0.4, 0), 1)
         s.opacity = min(max(opacity.isFinite ? opacity : 1, 0.2), 1)
         if case .free(let x, let y) = placement {

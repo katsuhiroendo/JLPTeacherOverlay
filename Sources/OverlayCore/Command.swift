@@ -7,7 +7,8 @@ import Foundation
 ///   jlp-teacher-overlay://toggle          show ↔ hide (showing asks the teacher first)
 ///   jlp-teacher-overlay://shape?value=person|circle|square|rounded
 ///   jlp-teacher-overlay://size?value=120…900   or  ?step=up|down
-///   jlp-teacher-overlay://position?corner=top-left|top-right|bottom-left|bottom-right
+///   jlp-teacher-overlay://position?corner=top-left|top-right|bottom-left|bottom-right[&margin=0…64]
+///   jlp-teacher-overlay://layout?corner=...&size=120…900&margin=0…64&shape=...&show=on|off
 ///   jlp-teacher-overlay://mirror?value=on|off|toggle
 ///   jlp-teacher-overlay://clickthrough?value=on|off|toggle
 ///   jlp-teacher-overlay://quality?value=fast|balanced|accurate   background-removal quality
@@ -20,6 +21,7 @@ public enum OverlayCommand: Equatable, Sendable {
     case size(Double)
     case sizeStep(Int)
     case corner(Corner)
+    case layout(corner: Corner?, size: Double?, margin: Double?, shape: OverlayShape?, visible: Bool?)
     case mirror(Bool?)          // nil = toggle
     case clickThrough(Bool?)    // nil = toggle
     case quality(SegmentationQuality)
@@ -31,6 +33,7 @@ public enum OverlayCommand: Equatable, Sendable {
         switch self {
         case .show: return !currentlyVisible
         case .toggle: return !currentlyVisible
+        case .layout(_, _, _, _, let visible): return visible == true && !currentlyVisible
         default: return false
         }
     }
@@ -80,7 +83,45 @@ public enum CommandParser {
             return .success(.size(min(max(width, OverlaySettings.minWidth), OverlaySettings.maxWidth)))
         case "position":
             guard let v = query["corner"], let corner = Corner(rawValue: v) else { return .failure(.badValue(query["corner"] ?? "")) }
+            if let mStr = query["margin"] {
+                guard let m = Double(mStr), m.isFinite else { return .failure(.badValue(mStr)) }
+                let clamped = min(max(m, OverlaySettings.minMargin), OverlaySettings.maxMargin)
+                return .success(.layout(corner: corner, size: nil, margin: clamped, shape: nil, visible: nil))
+            }
             return .success(.corner(corner))
+        case "layout":
+            var corner: Corner? = nil
+            if let v = query["corner"] {
+                guard let c = Corner(rawValue: v) else { return .failure(.badValue(v)) }
+                corner = c
+            }
+            var sizeVal: Double? = nil
+            if let v = query["size"] {
+                guard let w = Double(v), w.isFinite else { return .failure(.badValue(v)) }
+                sizeVal = min(max(w, OverlaySettings.minWidth), OverlaySettings.maxWidth)
+            }
+            var marginVal: Double? = nil
+            if let v = query["margin"] {
+                guard let m = Double(v), m.isFinite else { return .failure(.badValue(v)) }
+                marginVal = min(max(m, OverlaySettings.minMargin), OverlaySettings.maxMargin)
+            }
+            var shapeVal: OverlayShape? = nil
+            if let v = query["shape"] {
+                guard let sh = OverlayShape(rawValue: v) else { return .failure(.badValue(v)) }
+                shapeVal = sh
+            }
+            var visibleVal: Bool? = nil
+            if let v = query["show"] {
+                switch v {
+                case "on", "true", "1", "yes": visibleVal = true
+                case "off", "false", "0", "no": visibleVal = false
+                default: return .failure(.badValue(v))
+                }
+            }
+            if corner == nil && sizeVal == nil && marginVal == nil && shapeVal == nil && visibleVal == nil {
+                return .failure(.badValue("empty layout"))
+            }
+            return .success(.layout(corner: corner, size: sizeVal, margin: marginVal, shape: shapeVal, visible: visibleVal))
         case "quality":
             guard let v = query["value"], let quality = SegmentationQuality(rawValue: v) else { return .failure(.badValue(query["value"] ?? "")) }
             return .success(.quality(quality))
