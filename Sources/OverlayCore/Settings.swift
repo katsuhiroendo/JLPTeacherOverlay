@@ -150,6 +150,18 @@ public struct OverlaySettings: Codable, Equatable, Sendable {
 
 /// Window placement maths (AppKit coordinates: origin at the bottom left).
 public enum OverlayGeometry {
+    /// Target bounds for placement: when flush margin (0pt) is active, use the physical left/right/bottom screen edges
+    /// even if `visibleFrame.minY` reserves space for the macOS Dock (which disappears in fullscreen Spaces, and which
+    /// `.statusBar`-level overlay panels float above). Keep `visibleFrame.maxY` so top corners stay below the menu bar.
+    public static func targetBounds(screenFrame: CGRect, visibleFrame: CGRect, margin: CGFloat) -> CGRect {
+        guard margin <= 0.5 else { return visibleFrame }
+        let minX = screenFrame.minX
+        let maxX = screenFrame.maxX
+        let minY = screenFrame.minY
+        let maxY = max(minY + 1, visibleFrame.maxY)
+        return CGRect(x: minX, y: minY, width: max(1, maxX - minX), height: maxY - minY)
+    }
+
     public static func frame(size: CGSize, placement: Placement, in visible: CGRect, margin: CGFloat = OverlaySettings.margin) -> CGRect {
         // Larger than the screen: shrink, keeping the shape's aspect.
         let fit = min(1, (visible.width - 2 * margin) / max(size.width, 1), (visible.height - 2 * margin) / max(size.height, 1))
