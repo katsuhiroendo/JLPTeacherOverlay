@@ -103,17 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func placeWindow(_ s: OverlaySettings) {
         guard let screen = screen(for: s) else { return }
         let margin = CGFloat(s.cornerMargin)
-        var targetBounds = screen.visibleFrame
-        // When flush margin (0pt) is requested and the Dock is auto-hidden (leaving only a tiny <=12pt strip),
-        // align flush with the physical bottom/right edges while still staying below the menu bar.
-        if margin <= 0.5 {
-            let full = screen.frame
-            let vis = screen.visibleFrame
-            let minX = (vis.minX - full.minX <= 12) ? full.minX : vis.minX
-            let maxX = (full.maxX - vis.maxX <= 12) ? full.maxX : vis.maxX
-            let minY = (vis.minY - full.minY <= 12) ? full.minY : vis.minY
-            targetBounds = CGRect(x: minX, y: minY, width: max(1, maxX - minX), height: max(1, vis.maxY - minY))
-        }
+        let targetBounds = OverlayGeometry.targetBounds(screenFrame: screen.frame, visibleFrame: screen.visibleFrame, margin: margin)
         let frame = OverlayGeometry.frame(size: s.size, placement: s.placement, in: targetBounds, margin: margin)
         if window.frame != frame {
             window.setFrame(frame, display: true)
@@ -127,7 +117,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var s = store.settings
         s.displayID = screen.displayID
         s.width = Double(frame.width)
-        s.placement = OverlayGeometry.placement(for: frame, in: screen.visibleFrame)
+        // If dragged flush near the physical bottom/left/right edge, adopt flush 0pt margin automatically.
+        let nearPhysicalBottomOrSide =
+            (frame.minY - screen.frame.minY <= 16) &&
+            (screen.frame.maxX - frame.maxX <= 16 || frame.minX - screen.frame.minX <= 16)
+        if nearPhysicalBottomOrSide {
+            s.cornerMargin = 0
+        }
+        let bounds = OverlayGeometry.targetBounds(
+            screenFrame: screen.frame,
+            visibleFrame: screen.visibleFrame,
+            margin: CGFloat(s.cornerMargin)
+        )
+        s.placement = OverlayGeometry.placement(for: frame, in: bounds, snap: s.cornerMargin <= 0.5 ? 72 : 40)
         store.settings = s
         placeWindow(store.settings)   // snap
     }
